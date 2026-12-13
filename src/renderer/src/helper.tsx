@@ -1,3 +1,4 @@
+import { AppLoadingScreen } from "@openbot/ui/features/account/AppLoadingScreen";
 import { installPointerFocusGuard } from "@openbot/ui/pointer-focus";
 import { render } from "@solidjs/web";
 import { syncAppearance } from "./appearance-choice";
@@ -27,6 +28,12 @@ if (surface) document.documentElement.dataset.surface = surface;
 if (surface !== "dynamic-island") syncAppearance({ sweep: false });
 syncLogoColor();
 render(() => {
+  if (surface === "idle")
+    return (
+      <I18nProvider waitForLanguage>
+        <AppLoadingScreen />
+      </I18nProvider>
+    );
   if (surface === "dynamic-island")
     return (
       <I18nProvider waitForLanguage>

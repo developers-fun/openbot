@@ -14,9 +14,10 @@ data=${OPENBOT_USER_DATA:-$HOME/Library/Application Support/OpenBot}
 
 usage() {
   cat <<'USAGE'
-Usage: openbot [-h | --headless | stop]
+Usage: openbot [-i | --idle | -h | --headless | stop]
 
-  (no option)    Open OpenBot with its window.
+  (no option)    Open OpenBot with its full window.
+  -i, --idle     Show only the loading animation. Agents, routines and the host keep running.
   -h, --headless Start OpenBot with no window and no Dock icon. Agents, routines and the
                  host keep running. Start OpenBot again without this option to open the window.
   stop           Quit the OpenBot that uses this data folder.
@@ -32,12 +33,23 @@ owner_pid() {
   printf '%s\n' "$pid"
 }
 
+start() {
+  nohup "$contents/MacOS/OpenBot" "$@" >/dev/null 2>&1 &
+}
+
 case ${1:-} in
   '')
-    exec open "$contents/.."
+    if pid=$(owner_pid) && kill -0 "$pid" 2>/dev/null; then
+      start
+    else
+      exec open "$contents/.."
+    fi
+    ;;
+  -i | --idle)
+    start --idle
     ;;
   -h | --headless)
-    nohup "$contents/MacOS/OpenBot" --headless >/dev/null 2>&1 &
+    start --headless
     ;;
   stop)
     pid=$(owner_pid) || {

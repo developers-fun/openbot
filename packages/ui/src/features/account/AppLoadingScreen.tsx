@@ -4,6 +4,7 @@ import { stillFacesEnabled } from "../../document-rendering";
 import { PlushLoader } from "../../plush-loader";
 import { useText } from "../../text";
 import { prefersReducedMotion } from "../../utils";
+import { CrewLoop } from "./CrewLoop";
 import { type CrewHop, CrewPileStage } from "./CrewPileStage";
 import { CrewPile, randomCrewSeed } from "./crew-pile";
 
@@ -125,7 +126,8 @@ export function AppLoadingScreen(props: AppLoadingScreenProps) {
   const reducedMotion = prefersReducedMotion() || stillFacesEnabled();
   const scene = untrack(() => props.scene ?? "pile");
   const pileScene = scene === "pile";
-  const seat = pileScene
+  const livePile = pileScene && (reducedMotion || untrack(() => props.seed) !== undefined);
+  const seat = livePile
     ? takeSeat(
         untrack(() => props.seed),
         reducedMotion,
@@ -253,6 +255,8 @@ export function AppLoadingScreen(props: AppLoadingScreenProps) {
       <div class="app-loading-stage">
         {seat ? (
           <CrewPileStage pile={seat.pile} start={seat.start} hop={hop()} onHop={handleHop} />
+        ) : pileScene ? (
+          <CrewLoop />
         ) : (
           <PlushLoader layout="stack" size={THINKING_SIZE} />
         )}

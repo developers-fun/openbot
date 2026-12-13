@@ -625,7 +625,9 @@ export function createMainWindowController({
   function loadRendererOnce(window: BrowserWindow, options: { restarted?: boolean } = {}): Promise<void> {
     stopFirstRendererForTest(window);
     onRendererLoadStarted();
-    const url = appRendererUrl(process.env.ELECTRON_RENDERER_URL);
+    const url = windowsRunIdle
+      ? idleRendererUrl(process.env.ELECTRON_RENDERER_URL)
+      : appRendererUrl(process.env.ELECTRON_RENDERER_URL);
     if (options.restarted) url.searchParams.set(RESTARTED_RENDERER_QUERY, "1");
     return window.loadURL(url.toString()).catch((error: unknown) => {
       if (!isReplacedLoad(error) || window.isDestroyed() || !window.webContents.isLoading()) throw error;
@@ -988,6 +990,12 @@ function appRendererUrl(developmentUrl: string | undefined): URL {
   return developmentUrl ? new URL(developmentUrl) : new URL("openbot-app://app/index.html");
 }
 
+function idleRendererUrl(developmentUrl: string | undefined): URL {
+  const url = helperRendererUrl(developmentUrl);
+  url.searchParams.set("surface", "idle");
+  return url;
+}
+
 function chatWindowKey(target: ChatWindowTarget): string {
   return JSON.stringify([target.serverId, target.agentId]);
 }
@@ -1097,6 +1105,7 @@ export function sendComputerUseHighlightPlacement(
 
 let windowsKeptHidden = false;
 let windowsRunHeadless = false;
+let windowsRunIdle = false;
 let backgroundWindows = false;
 const pendingFullScreenHides = new WeakMap<BrowserWindow, () => void>();
 
@@ -1121,6 +1130,18 @@ export function leaveHeadlessWindows(): void {
 
 export function windowsAreHeadless(): boolean {
   return windowsRunHeadless;
+}
+
+export function runWindowsIdle(): void {
+  windowsRunIdle = true;
+}
+
+export function leaveIdleWindows(): void {
+  windowsRunIdle = false;
+}
+
+export function windowsAreIdle(): boolean {
+  return windowsRunIdle;
 }
 
 export function windowsOpenInBackground(): boolean {

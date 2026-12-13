@@ -24,6 +24,8 @@ import { reportWorkspaceReady } from "./renderer-timing";
 import { startupLoadingScene } from "./startup-animation-preference";
 import { WorkspaceShell } from "./WorkspaceShell";
 
+const AUTH_UNAVAILABLE_RETRY_MS = 10_000;
+
 let startupSplashPlayed = false;
 
 export function skipStartupSplash(): void {
@@ -68,8 +70,20 @@ export function AppAccessGate() {
   const [workspaceReady, setWorkspaceReady] = createSignal(false);
   const workspaceShown = () =>
     !!auth.visibleSignedInAccount() && (setup.setupState()?.completed === true || !scope.connection.hasContent);
+  const authUnavailable = () => {
+    const state = auth.centralAuth();
+    return state.status === "error" && state.issue.code === "auth_api_unavailable";
+  };
+  createEffect(authUnavailable, (unavailable) => {
+    if (!unavailable) return;
+    const timer = setTimeout(() => void auth.retryCentralAccount(), AUTH_UNAVAILABLE_RETRY_MS);
+    return () => clearTimeout(timer);
+  });
   const splashReady = () =>
-    started() && auth.centralAuth().status !== "loading" && (!workspaceShown() || workspaceReady() || updateRequired());
+    started() &&
+    auth.centralAuth().status !== "loading" &&
+    !authUnavailable() &&
+    (!workspaceShown() || workspaceReady() || updateRequired());
   const languageStep = createLanguageStep();
   const languageStepShown = () =>
     !languageStep.done() && (languageStep.reopened() || auth.centralAuth().status === "signed_out");
@@ -105,18 +119,27 @@ export function AppAccessGate() {
               <Show
                 when={languageStepShown()}
                 fallback={
-                  <AccountLogin
-                    variant={platform.appInfo()?.variant ?? "production"}
-                    state={auth.centralAuth()}
-                    onRetry={auth.retryCentralAccount}
-                    onRequestEmailCode={auth.requestEmailCode}
-                    onVerifyEmailCode={auth.verifyEmailCode}
-                    inviteField
-                    onReset={auth.logoutCentralAccount}
-                    onOpenCompanySignIn={auth.openCompanySignIn}
-                    language={i18n.locale()}
-                    onChangeLanguage={languageStep.reopen}
-                  />
+                  <Show
+                    when={!authUnavailable()}
+                    fallback={
+                      <Show when={!splashShown()}>
+                        <AppLoadingScreen label={t("app.loading")} title={t("app.loading")} />
+                      </Show>
+                    }
+                  >
+                    <AccountLogin
+                      variant={platform.appInfo()?.variant ?? "production"}
+                      state={auth.centralAuth()}
+                      onRetry={auth.retryCentralAccount}
+                      onRequestEmailCode={auth.requestEmailCode}
+                      onVerifyEmailCode={auth.verifyEmailCode}
+                      inviteField
+                      onReset={auth.logoutCentralAccount}
+                      onOpenCompanySignIn={auth.openCompanySignIn}
+                      language={i18n.locale()}
+                      onChangeLanguage={languageStep.reopen}
+                    />
+                  </Show>
                 }
               >
                 <LanguageStep

@@ -54,7 +54,7 @@ The command reads the files below each time and sends the token only in a reques
 OpenBot restarts during a wait, the command reads the new files and continues the wait.
 Set `OPENBOT_AUTOMATION_DIR` to use another folder, for example the one of a development profile.
 
-## Headless start (macOS)
+## Idle and headless start (macOS)
 
 `openbot -h` starts OpenBot with no window and no Dock icon. Agents, routines and the host keep
 running, and `openbot-cli` and the Local scripts API work as usual. The renderer is not loaded, and
@@ -64,7 +64,8 @@ Sign in and set up OpenBot with the window once before the first headless start.
 ```sh
 sudo ln -s /Applications/OpenBot.app/Contents/Resources/cli/openbot /usr/local/bin/openbot
 openbot -h        # start with no window (also: openbot --headless)
-openbot           # open the window; also a normal start of the app while it runs headless
+openbot -i        # a window that shows only the loading animation (also: openbot --idle)
+openbot           # open the full window, also while OpenBot runs idle or headless
 openbot stop      # quit the OpenBot that uses this data folder
 ```
 

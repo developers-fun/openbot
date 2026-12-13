@@ -10,6 +10,7 @@ export function applicationContentType(
   | "image/png"
   | "image/webp"
   | "font/woff2"
+  | "video/webm"
   | "application/octet-stream" {
   switch (extname(path).toLowerCase()) {
     case ".html":
@@ -26,6 +27,8 @@ export function applicationContentType(
       return "image/webp";
     case ".woff2":
       return "font/woff2";
+    case ".webm":
+      return "video/webm";
     default:
       return "application/octet-stream";
   }

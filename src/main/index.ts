@@ -75,7 +75,13 @@ import {
 import { tintDevelopmentIcon } from "./development-worktree-icon";
 import { stopStuckExitAfterLimit } from "./exit-watchdog";
 import { filePreviewPages } from "./file-preview-pages";
-import { HEADLESS_RESTART_INTERVAL_MS, hasHeadlessArgument, isHeadlessLaunch } from "./headless-launch";
+import {
+  HEADLESS_RESTART_INTERVAL_MS,
+  hasHeadlessArgument,
+  hasIdleArgument,
+  isHeadlessLaunch,
+  isIdleLaunch,
+} from "./headless-launch";
 import { hostAllowsTenantLaunch } from "./host-update-coordinator";
 import { hostedDiskRestoreProbe, takeHostedServerEnvironment } from "./hosted-server-bootstrap";
 import { takeHostingDeveloperKey } from "./hosted-server-service";
@@ -167,10 +173,13 @@ import {
   hideWindowsForQuit,
   keepWindowsHidden,
   leaveHeadlessWindows,
+  leaveIdleWindows,
   openWindowsInBackground,
   runWindowsHeadless,
+  runWindowsIdle,
   showMainWindow,
   windowsAreHeadless,
+  windowsAreIdle,
   windowsOpenInBackground,
 } from "./main-window";
 import { ensureMacApplicationPresence, secondLaunchResponse } from "./main-window-state";
@@ -333,6 +342,9 @@ if (headless) {
   runWindowsHeadless();
   app.disableHardwareAcceleration();
 }
+const idle =
+  !headless && !serverMode && !hostedServer && !localServerChild && isIdleLaunch(process.argv, process.platform);
+if (idle) runWindowsIdle();
 if (developmentProfile && process.env.OPENBOT_DEV_WINDOW_FOCUS === "background") openWindowsInBackground();
 if (localServerChild && process.platform === "darwin") app.dock?.hide();
 const inviteLinkOptions = {
@@ -483,7 +495,7 @@ const appIconPath = resolveAppIconPath({
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "openbot-app",
-    privileges: { standard: true, secure: true, supportFetchAPI: true },
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
   },
   {
     scheme: "openbot-attachment",
@@ -1644,8 +1656,11 @@ if (!hasSingleInstanceLock) {
   app.on("second-instance", (_event, argv) => {
     const deepLink = findDeepLink(argv, inviteLinkOptions);
     if (deepLink) acceptDeepLink(deepLink);
-    if (windowsAreHeadless()) {
-      if (!hasHeadlessArgument(argv)) reopenMainWindow();
+    if (windowsAreHeadless() || windowsAreIdle()) {
+      if (hasHeadlessArgument(argv)) return;
+      if (!hasIdleArgument(argv)) reopenMainWindow();
+      else if (windowsAreHeadless()) enterIdle();
+      else if (windowHolder.current) showMainWindow(windowHolder.current);
       return;
     }
     if (openStartRecovery) {
@@ -2122,12 +2137,12 @@ if (!hasSingleInstanceLock) {
           sendToRenderer(window, IPC_ENDPOINTS.app.appInterfaceSizePreference, preference);
         }
       });
-      if (!headless)
+      if (!headless && !idle)
         await runCauseEffect(dynamicIsland.initialize()).catch((error) =>
           logger.error("Unable to initialize Dynamic Island:", toLogValue(error)),
         );
       const reconcileDynamicIsland = () => {
-        if (windowsAreHeadless()) return;
+        if (windowsAreHeadless() || windowsAreIdle()) return;
         void Effect.runPromise(dynamicIsland.reconcileWindow()).catch((error) =>
           logger.error("Unable to reconcile Dynamic Island displays:", toLogValue(error)),
         );
@@ -2144,7 +2159,7 @@ if (!hasSingleInstanceLock) {
       screen.on("display-metrics-changed", reconcileDynamicIsland);
       powerMonitor.on("resume", reconcileDynamicIsland);
       const reconcileAgentDock = () => {
-        if (windowsAreHeadless()) return;
+        if (windowsAreHeadless() || windowsAreIdle()) return;
         void Effect.runPromise(agentDock.reconcileWindow()).catch((error) =>
           logger.error("Unable to place the agent dock:", toLogValue(error)),
         );
@@ -2281,6 +2296,10 @@ if (!hasSingleInstanceLock) {
       });
 
       app.on("activate", () => {
+        if (windowsAreHeadless()) {
+          reopenMainWindow();
+          return;
+        }
         const window = windowHolder.current;
         if (window && !window.isDestroyed()) {
           showMainWindow(window);
@@ -2377,11 +2396,29 @@ function loadMenuBarIcon(): NativeImage | null {
   return null;
 }
 
-async function leaveHeadless(): Promise<void> {
+async function showApplicationFromHeadless(): Promise<void> {
   if (!windowsAreHeadless()) return;
   leaveHeadlessWindows();
   app.setActivationPolicy("regular");
   await app.dock?.show();
+}
+
+function enterIdle(): void {
+  runWindowsIdle();
+  void showApplicationFromHeadless()
+    .then(async () => {
+      const window = windowHolder.current;
+      if (!window || window.isDestroyed()) return;
+      await windows.loadRenderer(window);
+      showMainWindow(window);
+    })
+    .catch((error) => logger.error("Unable to open the idle window:", toLogValue(error)));
+}
+
+async function leaveQuietMode(): Promise<void> {
+  if (!windowsAreHeadless() && !windowsAreIdle()) return;
+  leaveIdleWindows();
+  await showApplicationFromHeadless();
   const window = windowHolder.current;
   if (window && !window.isDestroyed()) await windows.loadRenderer(window);
   const built = services;
@@ -2395,7 +2432,7 @@ async function leaveHeadless(): Promise<void> {
 }
 
 function reopenMainWindow(page?: "settings" | "updates"): void {
-  void leaveHeadless()
+  void leaveQuietMode()
     .then(() => windows.ensureMainWindow())
     .then((window) => {
       showMainWindow(window);
