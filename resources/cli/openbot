@@ -1,0 +1,56 @@
+#!/bin/sh
+set -eu
+
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+contents=$(cd "$(dirname "$self")/../.." && pwd)
+data=${OPENBOT_USER_DATA:-$HOME/Library/Application Support/OpenBot}
+
+usage() {
+  cat <<'USAGE'
+Usage: openbot [-h | --headless | stop]
+
+  (no option)    Open OpenBot with its window.
+  -h, --headless Start OpenBot with no window and no Dock icon. Agents, routines and the
+                 host keep running. Start OpenBot again without this option to open the window.
+  stop           Quit the OpenBot that uses this data folder.
+USAGE
+}
+
+owner_pid() {
+  target=$(readlink "$data/SingletonLock" 2>/dev/null) || return 1
+  pid=${target##*-}
+  case $pid in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+  printf '%s\n' "$pid"
+}
+
+case ${1:-} in
+  '')
+    exec open "$contents/.."
+    ;;
+  -h | --headless)
+    nohup "$contents/MacOS/OpenBot" --headless >/dev/null 2>&1 &
+    ;;
+  stop)
+    pid=$(owner_pid) || {
+      echo "OpenBot is not running." >&2
+      exit 1
+    }
+    kill -TERM "$pid"
+    ;;
+  --help)
+    usage
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

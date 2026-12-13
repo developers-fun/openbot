@@ -593,7 +593,7 @@ export function createMainWindowController({
   }
 
   async function loadRenderer(window: BrowserWindow, options: { restarted?: boolean } = {}): Promise<void> {
-    if (server) return;
+    if (server || windowsRunHeadless) return;
     if (options.restarted) return loadRendererOnce(window, options);
     firstLoadPending = true;
     firstLoadRendererExits = [];
@@ -1096,6 +1096,7 @@ export function sendComputerUseHighlightPlacement(
 }
 
 let windowsKeptHidden = false;
+let windowsRunHeadless = false;
 let backgroundWindows = false;
 const pendingFullScreenHides = new WeakMap<BrowserWindow, () => void>();
 
@@ -1110,6 +1111,18 @@ export function openWindowsInBackground(): void {
   backgroundWindows = true;
 }
 
+export function runWindowsHeadless(): void {
+  windowsRunHeadless = true;
+}
+
+export function leaveHeadlessWindows(): void {
+  windowsRunHeadless = false;
+}
+
+export function windowsAreHeadless(): boolean {
+  return windowsRunHeadless;
+}
+
 export function windowsOpenInBackground(): boolean {
   return backgroundWindows;
 }
@@ -1118,7 +1131,7 @@ export function startWindowsShow(
   remoteRole: Parameters<typeof shouldShowDevelopmentWindow>[0]["remoteRole"],
   testClientEnabled: boolean,
 ): boolean {
-  return !windowsKeptHidden && shouldShowDevelopmentWindow({ remoteRole, testClientEnabled });
+  return !windowsKeptHidden && !windowsRunHeadless && shouldShowDevelopmentWindow({ remoteRole, testClientEnabled });
 }
 
 export function keepWindowsHidden(): void {
@@ -1132,7 +1145,7 @@ export function hideWindowsForQuit(): void {
 
 export function showMainWindow(window: BrowserWindow): void {
   cancelFullScreenHide(window);
-  if (windowsKeptHidden) return;
+  if (windowsKeptHidden || windowsRunHeadless) return;
   presentMainWindow(window, process.platform, () => app.show(), process.platform === "linux" && !usesX11Windows());
 }
 

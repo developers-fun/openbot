@@ -75,6 +75,7 @@ import {
 import { tintDevelopmentIcon } from "./development-worktree-icon";
 import { stopStuckExitAfterLimit } from "./exit-watchdog";
 import { filePreviewPages } from "./file-preview-pages";
+import { HEADLESS_RESTART_INTERVAL_MS, hasHeadlessArgument, isHeadlessLaunch } from "./headless-launch";
 import { hostAllowsTenantLaunch } from "./host-update-coordinator";
 import { hostedDiskRestoreProbe, takeHostedServerEnvironment } from "./hosted-server-bootstrap";
 import { takeHostingDeveloperKey } from "./hosted-server-service";
@@ -165,8 +166,11 @@ import {
   createMainWindowHolder,
   hideWindowsForQuit,
   keepWindowsHidden,
+  leaveHeadlessWindows,
   openWindowsInBackground,
+  runWindowsHeadless,
   showMainWindow,
+  windowsAreHeadless,
   windowsOpenInBackground,
 } from "./main-window";
 import { ensureMacApplicationPresence, secondLaunchResponse } from "./main-window-state";
@@ -323,6 +327,12 @@ const localServerControl = localServerChild
   : null;
 if (serverMode || hostedServer || localServerChild) hideExceptionErrorBox();
 if (serverMode || hostedServer || localServerChild) keepWindowsHidden();
+const headless =
+  !serverMode && !hostedServer && !localServerChild && isHeadlessLaunch(process.argv, process.env, process.platform);
+if (headless) {
+  runWindowsHeadless();
+  app.disableHardwareAcceleration();
+}
 if (developmentProfile && process.env.OPENBOT_DEV_WINDOW_FOCUS === "background") openWindowsInBackground();
 if (localServerChild && process.platform === "darwin") app.dock?.hide();
 const inviteLinkOptions = {
@@ -1634,6 +1644,10 @@ if (!hasSingleInstanceLock) {
   app.on("second-instance", (_event, argv) => {
     const deepLink = findDeepLink(argv, inviteLinkOptions);
     if (deepLink) acceptDeepLink(deepLink);
+    if (windowsAreHeadless()) {
+      if (!hasHeadlessArgument(argv)) reopenMainWindow();
+      return;
+    }
     if (openStartRecovery) {
       openStartRecovery.present();
       return;
@@ -1675,7 +1689,10 @@ if (!hasSingleInstanceLock) {
         app.quit();
         return;
       }
-      if (!localServerChild && !serverMode && !hostedServer) {
+      if (headless) {
+        app.setActivationPolicy("accessory");
+        app.dock?.hide();
+      } else if (!localServerChild && !serverMode && !hostedServer) {
         clearWindowsNotifications(WINDOWS_APP_USER_MODEL_ID);
         await presentApplication();
       }
@@ -1985,7 +2002,7 @@ if (!hasSingleInstanceLock) {
           );
         }
       };
-      const publishesBeforeRenderer = Boolean(built.serverMode || hostedServer);
+      const publishesBeforeRenderer = Boolean(built.serverMode || hostedServer || headless);
       if (publishesBeforeRenderer) publishOnLaunch();
       void requestDesktopNotificationPermission(built.notificationPreference, language.translate).catch((error) =>
         logger.warn("Unable to ask for notification permission:", toLogValue(error)),
@@ -2105,13 +2122,16 @@ if (!hasSingleInstanceLock) {
           sendToRenderer(window, IPC_ENDPOINTS.app.appInterfaceSizePreference, preference);
         }
       });
-      await runCauseEffect(dynamicIsland.initialize()).catch((error) =>
-        logger.error("Unable to initialize Dynamic Island:", toLogValue(error)),
-      );
-      const reconcileDynamicIsland = () =>
+      if (!headless)
+        await runCauseEffect(dynamicIsland.initialize()).catch((error) =>
+          logger.error("Unable to initialize Dynamic Island:", toLogValue(error)),
+        );
+      const reconcileDynamicIsland = () => {
+        if (windowsAreHeadless()) return;
         void Effect.runPromise(dynamicIsland.reconcileWindow()).catch((error) =>
           logger.error("Unable to reconcile Dynamic Island displays:", toLogValue(error)),
         );
+      };
       reconcileDynamicIsland();
       await windows.loadRenderer(mainWindow);
       performance.mark("openbot:renderer-loaded");
@@ -2123,10 +2143,12 @@ if (!hasSingleInstanceLock) {
       screen.on("display-removed", reconcileDynamicIsland);
       screen.on("display-metrics-changed", reconcileDynamicIsland);
       powerMonitor.on("resume", reconcileDynamicIsland);
-      const reconcileAgentDock = () =>
+      const reconcileAgentDock = () => {
+        if (windowsAreHeadless()) return;
         void Effect.runPromise(agentDock.reconcileWindow()).catch((error) =>
           logger.error("Unable to place the agent dock:", toLogValue(error)),
         );
+      };
       const interruptSelection = () => built.screenAsk.interrupt();
       screen.on("display-removed", interruptSelection);
       screen.on("display-metrics-changed", interruptSelection);
@@ -2173,6 +2195,18 @@ if (!hasSingleInstanceLock) {
         powerMonitor.off("on-battery", syncKeepAwake);
         keepAwake.dispose();
       });
+      if (headless) {
+        const restartTimer = setInterval(() => {
+          if (!windowsAreHeadless()) return;
+          try {
+            built.idleRestart.request("relaunch");
+          } catch (error) {
+            logger.warn("The scheduled headless restart did not start.", toLogValue(error));
+          }
+        }, HEADLESS_RESTART_INTERVAL_MS);
+        restartTimer.unref();
+        teardown.push(0, "headless restart", () => clearInterval(restartTimer));
+      }
       if (!publishesBeforeRenderer) publishOnLaunch();
       void runCauseEffect(built.agentInitialization.start()).catch((error) => {
         logger.error("Unable to initialize the local agent backend:", toLogValue(error));
@@ -2343,9 +2377,26 @@ function loadMenuBarIcon(): NativeImage | null {
   return null;
 }
 
+async function leaveHeadless(): Promise<void> {
+  if (!windowsAreHeadless()) return;
+  leaveHeadlessWindows();
+  app.setActivationPolicy("regular");
+  await app.dock?.show();
+  const window = windowHolder.current;
+  if (window && !window.isDestroyed()) await windows.loadRenderer(window);
+  const built = services;
+  if (!built) return;
+  await runCauseEffect(built.dynamicIsland.initialize()).catch((error) =>
+    logger.error("Unable to initialize Dynamic Island:", toLogValue(error)),
+  );
+  void Effect.runPromise(built.agentDock.reconcileWindow()).catch((error) =>
+    logger.error("Unable to place the agent dock:", toLogValue(error)),
+  );
+}
+
 function reopenMainWindow(page?: "settings" | "updates"): void {
-  void windows
-    .ensureMainWindow()
+  void leaveHeadless()
+    .then(() => windows.ensureMainWindow())
     .then((window) => {
       showMainWindow(window);
       if (page === "settings") sendToRenderer(window, IPC_ENDPOINTS.app.openSettings);

@@ -54,6 +54,25 @@ The command reads the files below each time and sends the token only in a reques
 OpenBot restarts during a wait, the command reads the new files and continues the wait.
 Set `OPENBOT_AUTOMATION_DIR` to use another folder, for example the one of a development profile.
 
+## Headless start (macOS)
+
+`openbot -h` starts OpenBot with no window and no Dock icon. Agents, routines and the host keep
+running, and `openbot-cli` and the Local scripts API work as usual. The renderer is not loaded, and
+the Dynamic Island and the agent dock stay off, so the idle cost is lower than with a window.
+Sign in and set up OpenBot with the window once before the first headless start.
+
+```sh
+sudo ln -s /Applications/OpenBot.app/Contents/Resources/cli/openbot /usr/local/bin/openbot
+openbot -h        # start with no window (also: openbot --headless)
+openbot           # open the window; also a normal start of the app while it runs headless
+openbot stop      # quit the OpenBot that uses this data folder
+```
+
+`OPENBOT_HEADLESS=1` has the same effect as `-h` for a start that you cannot give an option to, such
+as a login item. Headless OpenBot restarts itself about every 10 minutes, when no agent works and no question is
+open, and it starts headless again. Opening the window turns this off until the next headless start.
+The menu bar icon stays: use it to open the window or to quit.
+
 ## Turn it on
 
 The setting is per agent and is off by default. Open the agent's settings, select **Permissions**,
