@@ -1,4 +1,4 @@
-import { uptime } from "node:os";
+import { homedir, uptime } from "node:os";
 import { join, resolve } from "node:path";
 import { parseInviteUrl, selfHostedApiOrigin } from "@openbot/contracts/invite-links";
 import {
@@ -59,6 +59,7 @@ import {
 } from "./application-services";
 import { type BackgroundTray, createBackgroundTray } from "./background-tray";
 import { removeClaudeCodeSessionEnvironment } from "./claude-session-environment";
+import { installCliCommand } from "./cli-command";
 import { guardConsoleOutput } from "./console-output";
 import type { ComputerUseAgentSession } from "./cua-driver-action-tap";
 import { type DeepLink, findDeepLink, parseDeepLink } from "./deep-link-router";
@@ -376,7 +377,8 @@ if (commandLineUserDataDirectory) {
     ),
   );
 }
-app.setName("OpenBot");
+const openBotDev = app.getName() === "OpenBotDev";
+app.setName(openBotDev ? "OpenBotDev" : "OpenBot");
 const systemTimezone =
   serverMode || hostedServer || localServerChild
     ? applyServerTimezone(join(app.getPath("userData"), SERVER_TIMEZONE_PREFERENCE_FILE), process.env)
@@ -1415,7 +1417,7 @@ async function presentApplication(): Promise<void> {
       executablePath: process.execPath,
     }),
   );
-  if ((process.platform === "darwin" || process.platform === "win32") && app.isPackaged) {
+  if ((process.platform === "darwin" || process.platform === "win32") && app.isPackaged && !openBotDev) {
     if (!app.setAsDefaultProtocolClient("openbot")) {
       logger.warn("Unable to register the openbot:// scheme. Invitation links will not open OpenBot.");
     }
@@ -1703,6 +1705,13 @@ if (!hasSingleInstanceLock) {
       if (!(await runCauseEffect(hostAllowsTenantLaunch()))) {
         app.quit();
         return;
+      }
+      if (openBotDev && app.isPackaged && process.platform === "darwin") {
+        void runCauseEffect(
+          installCliCommand({ appName: app.getName(), resourcesPath: process.resourcesPath, home: homedir() }),
+        )
+          .then((link) => logger.info(link ? `The openbot command is at ${link}.` : "No openbot command was made."))
+          .catch((error) => logger.warn("The openbot command could not be made.", toLogValue(error)));
       }
       if (headless) {
         app.setActivationPolicy("accessory");

@@ -69,6 +69,11 @@ openbot           # open the full window, also while OpenBot runs idle or headle
 openbot stop      # quit the OpenBot that uses this data folder
 ```
 
+OpenBotDev is a separate build of this app with a green icon, its own data folder and no automatic
+updates. It makes the `openbot` command when it first opens from the Applications folder, so it needs
+no `ln`. Build it after `bun run build` with
+`bun x electron-builder --config build/openbotdev/electron-builder.cjs --mac dmg --arm64`.
+
 `OPENBOT_HEADLESS=1` has the same effect as `-h` for a start that you cannot give an option to, such
 as a login item. Headless OpenBot restarts itself about every 10 minutes, when no agent works and no question is
 open, and it starts headless again. Opening the window turns this off until the next headless start.

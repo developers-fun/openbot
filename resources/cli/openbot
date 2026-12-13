@@ -10,7 +10,9 @@ while [ -L "$self" ]; do
   esac
 done
 contents=$(cd "$(dirname "$self")/../.." && pwd)
-data=${OPENBOT_USER_DATA:-$HOME/Library/Application Support/OpenBot}
+name=$(/usr/bin/defaults read "$contents/Info" CFBundleExecutable 2>/dev/null || echo OpenBot)
+binary=$contents/MacOS/$name
+data=${OPENBOT_USER_DATA:-$HOME/Library/Application Support/$name}
 
 usage() {
   cat <<'USAGE'
@@ -34,7 +36,7 @@ owner_pid() {
 }
 
 start() {
-  nohup "$contents/MacOS/OpenBot" "$@" >/dev/null 2>&1 &
+  nohup "$binary" "$@" >/dev/null 2>&1 &
 }
 
 case ${1:-} in
